@@ -1,0 +1,6 @@
+{
+  "name": "Apex GP",
+  "description": "3D Formula 1 racing game built with Three.js, React, and Web Audio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

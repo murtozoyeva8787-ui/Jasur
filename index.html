@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Apex GP 3D — Formula 1 Championship Simulation</title>
+  <meta name="description" content="Complete 3D Formula 1 simulation with 10 teams, 20 drivers, 10 circuits, dynamic weather, car showroom, Q1-Q3 qualifying, Time Trial ghost, Championship mode, and 20s TV replay." />
+  <style>
+    :root {
+      --bg: #070a10;
+      --panel: rgba(10, 14, 22, 0.90);
+      --border: rgba(255, 255, 255, 0.14);
+      --red: #e10600;
+      --gold: #f5c518;
+      --green: #00d26a;
+      --purple: #b84cff;
+      --cyan: #25c5ff;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg); color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+    }
+    #glCanvas, #fxCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    }
+    #fxCanvas { pointer-events: none; z-index: 2; }
+    #sunGlare {
+      position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0;
+      background: radial-gradient(circle at 75% 22%, rgba(255, 244, 205, 0.42) 0%, rgba(255, 210, 130, 0.14) 18%, rgba(255, 200, 120, 0) 48%);
+      transition: opacity 0.15s linear;
+    }
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+    #topGrid {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: grid; grid-template-columns: 224px minmax(260px, 1fr) auto;
+      align-items: start; gap: 12px; pointer-events: none;
+    }
+    #timingTower {
+      width: 224px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 6px; overflow: hidden; font-size: 11px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .tower-hdr {
+      background: #121826; padding: 5px 8px; font-weight: 800; letter-spacing: 0.7px;
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 2px solid var(--red); font-size: 10px;
+    }
+    .tower-row {
+      display: grid; grid-template-columns: 20px 4px 36px 1fr 56px 18px;
+      align-items: center; padding: 2px 6px; height: 16.5px;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      font-variant-numeric: tabular-nums;
+    }
+    .tower-row.player { background: rgba(225, 6, 0, 0.30); font-weight: 700; }
+    .tower-pos { color: var(--muted); text-align: right; padding-right: 4px; font-weight: 700; }
+    .tower-bar { width: 3px; height: 11px; border-radius: 1px; }
+    .tower-code { font-weight: 700; padding-left: 4px; letter-spacing: 0.4px; }
+    .tower-gap { text-align: right; color: #cbd5e1; font-size: 10px; padding-right: 4px; }
+    .tower-tire {
+      width: 13px; height: 13px; border-radius: 50%; border: 2px solid #fff;
+      font-size: 8px; font-weight: 900; display: flex; align-items: center;
+      justify-content: center; margin-left: auto;
+    }
+    #topCenter {
+      justify-self: center; max-width: 100%;
+      display: flex; flex-direction: column; align-items: center; gap: 5px;
+    }
+    #sessionBar {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 12px; display: flex; gap: 10px; flex-wrap: wrap;
+      justify-content: center; align-items: center; font-size: 12px; font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .badge {
+      padding: 2px 7px; border-radius: 3px; font-size: 10px;
+      font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;
+    }
+    .badge-red { background: var(--red); color: #fff; }
+    .badge-green { background: var(--green); color: #052010; }
+    .badge-yellow { background: var(--gold); color: #1a1400; }
+    .badge-blue { background: #1d7afc; color: #fff; }
+    .badge-sc { background: #ff8800; color: #190d00; }
+    .badge-wet { background: #0284c7; color: #e0f2fe; }
+    #sectorBar {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 10px; display: flex; gap: 7px; flex-wrap: wrap;
+      justify-content: center; align-items: center; font-size: 11px; font-variant-numeric: tabular-nums;
+    }
+    .sec-box {
+      padding: 2px 6px; border-radius: 3px; background: rgba(255,255,255,0.06);
+      font-weight: 700; min-width: 64px; text-align: center;
+    }
+    .sec-purple { background: rgba(184, 76, 255, 0.35); border: 1px solid var(--purple); color: #f3d9ff; }
+    .sec-green { background: rgba(0, 210, 106, 0.28); border: 1px solid var(--green); color: #b7ffda; }
+    .sec-yellow { background: rgba(245, 197, 24, 0.25); border: 1px solid var(--gold); color: #fff1b8; }
+    #radioBanner {
+      padding: 5px 14px; border-radius: 5px; font-size: 12px; font-weight: 800;
+      letter-spacing: 0.7px; text-transform: uppercase; display: none;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5); text-align: center;
+    }
+    #stewardsPanel {
+      padding: 4px 10px; border-radius: 5px; font-size: 11px; font-weight: 700;
+      background: rgba(12, 16, 26, 0.90); border: 1px solid rgba(255,255,255,0.18);
+      color: #e2e8f0; display: none; text-align: center;
+    }
+    #resetPrompt {
+      padding: 5px 14px; border-radius: 5px; font-size: 12px; font-weight: 800;
+      background: rgba(225, 6, 0, 0.92); color: #fff; border: 1px solid #fca5a5;
+      display: none; letter-spacing: 0.5px;
+    }
+    #replayBanner {
+      position: fixed; top: 88px; right: 16px; background: rgba(225, 6, 0, 0.92);
+      color: #fff; font-weight: 900; font-size: 12px; padding: 5px 12px;
+      border-radius: 5px; display: none; pointer-events: auto;
+    }
+    #startLights {
+      position: fixed; top: 112px; left: 50%; transform: translateX(-50%);
+      background: #11151d; border: 2px solid #2b3446; border-radius: 10px;
+      padding: 10px 16px; display: none; gap: 12px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.75);
+    }
+    .light-col { display: flex; flex-direction: column; gap: 5px; background: #07090d; padding: 5px; border-radius: 6px; }
+    .bulb { width: 22px; height: 22px; border-radius: 50%; background: #220909; border: 1px solid #441616; }
+    .bulb.on { background: #ff1e1e; box-shadow: 0 0 16px #ff1e1e, 0 0 28px #ff0000; border-color: #ff8888; }
+    #topRight { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+    #camBtnRow { display: flex; gap: 4px; justify-content: flex-end; transition: opacity 0.25s ease; }
+    #camBtnRow.auto-hidden { opacity: 0; pointer-events: none; }
+    #camBtnRow.auto-hidden button { pointer-events: none; }
+    .util-btns, .pit-tire-row { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+    .hud-btn {
+      pointer-events: auto; background: var(--panel); color: var(--text);
+      border: 1px solid var(--border); border-radius: 5px;
+      padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+      white-space: nowrap;
+    }
+    .hud-btn:hover { background: rgba(34, 44, 64, 0.95); border-color: rgba(255,255,255,0.35); }
+    .hud-btn.active { border-color: var(--red); color: #fff; background: rgba(225,6,0,0.42); }
+    #minimapCanvas {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    #debugOverlay {
+      position: fixed; top: 378px; left: 10px; min-width: 240px; max-width: 350px;
+      background: rgba(5, 8, 14, 0.92); border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 6px; padding: 7px 9px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px; line-height: 1.45; color: #bae6fd; display: none;
+    }
+    #errorBanner {
+      position: fixed; bottom: 12px; left: 12px; max-width: 460px; z-index: 60;
+      background: rgba(127, 29, 29, 0.94); border: 1px solid #f87171; color: #fee2e2;
+      border-radius: 6px; padding: 8px 12px; font-size: 11px; font-family: monospace; display: none;
+    }
+    #tvTelemetry {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      width: 580px; max-width: calc(100vw - 20px);
+      background: rgba(10, 14, 22, 0.92);
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 12px;
+      padding: 8px 14px 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.65);
+    }
+    #rpmBar { display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; margin-bottom: 7px; }
+    .rpm-led { height: 6px; border-radius: 2px; background: rgba(255,255,255,0.08); }
+    .wheel-grid { display: grid; grid-template-columns: 118px 1fr 142px; align-items: center; gap: 10px; }
+    .telemetry-col { display: flex; flex-direction: column; gap: 5px; font-size: 11px; }
+    .pedal-row { display: flex; align-items: center; gap: 6px; }
+    .pedal-lbl { width: 24px; color: var(--muted); font-weight: 700; font-size: 10px; }
+    .pedal-track { flex: 1; height: 8px; background: rgba(255,255,255,0.09); border-radius: 3px; overflow: hidden; }
+    .pedal-fill-t { height: 100%; background: var(--green); width: 0%; }
+    .pedal-fill-b { height: 100%; background: var(--red); width: 0%; }
+    .center-readout { display: flex; align-items: center; justify-content: center; gap: 14px; }
+    #gearBox {
+      width: 48px; height: 52px; border-radius: 8px; background: #070a0f;
+      border: 2px solid rgba(255,255,255,0.18);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    #gearVal { font-size: 28px; font-weight: 900; line-height: 1; color: var(--gold); }
+    #gearMode { font-size: 8px; color: var(--muted); letter-spacing: 0.5px; }
+    .speed-block { text-align: center; min-width: 96px; }
+    #speedVal { font-size: 32px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+    .speed-unit { font-size: 10px; color: var(--muted); font-weight: 700; letter-spacing: 1px; }
+    #drsTag {
+      margin-top: 2px; font-size: 10px; font-weight: 900; padding: 1px 8px;
+      border-radius: 3px; display: inline-block; background: #1e293b; color: #64748b;
+    }
+    #drsTag.ready { background: #164e63; color: #38bdf8; border: 1px solid #38bdf8; }
+    #drsTag.active { background: var(--green); color: #042f1a; }
+    .right-info { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .info-line { display: flex; justify-content: space-between; align-items: center; }
+    .tire-dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; display: inline-block; margin-right: 4px; }
+    #cockpitHint {
+      position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%);
+      font-size: 11px; color: rgba(241,245,249,0.72); background: rgba(7,10,16,0.72);
+      padding: 3px 10px; border-radius: 4px; letter-spacing: 0.4px; white-space: nowrap;
+    }
+    #pitOverlay {
+      position: fixed; bottom: 132px; left: 50%; transform: translateX(-50%);
+      background: rgba(10, 15, 24, 0.94); border: 2px solid var(--gold);
+      border-radius: 8px; padding: 8px 16px; display: none; text-align: center; min-width: 240px;
+    }
+    #pitBarTrack { width: 100%; height: 8px; background: #1e293b; border-radius: 4px; margin-top: 6px; overflow: hidden; }
+    #pitBarFill { height: 100%; width: 0%; background: var(--gold); }
+    #loadingOverlay {
+      position: fixed; inset: 0; background: #070a10; z-index: 55;
+      display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px;
+    }
+    .loading-card {
+      width: 460px; max-width: 100%; background: #101520; border: 1px solid rgba(255,255,255,0.14);
+      border-top: 4px solid var(--red); border-radius: 10px; padding: 22px 24px; text-align: center;
+    }
+    .loading-track { width: 100%; height: 10px; background: #1e293b; border-radius: 5px; overflow: hidden; margin-top: 12px; }
+    .loading-fill { width: 0%; height: 100%; background: linear-gradient(90deg, #e10600, #f5c518); transition: width 0.16s ease; }
+    #modalBackdrop {
+      position: fixed; inset: 0; background: rgba(5, 8, 13, 0.84);
+      display: flex; align-items: center; justify-content: center; z-index: 40; padding: 14px;
+    }
+    .modal-card {
+      width: 960px; max-width: 100%; max-height: 94vh; overflow-y: auto;
+      background: #101520; border: 1px solid rgba(255,255,255,0.16);
+      border-top: 4px solid var(--red); border-radius: 10px;
+      padding: 18px 22px; box-shadow: 0 24px 64px rgba(0,0,0,0.82);
+    }
+    .menu-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.12); padding-bottom: 10px; }
+    .tab-btn {
+      padding: 7px 12px; border-radius: 5px; background: #161d2c; border: 1px solid rgba(255,255,255,0.12);
+      color: #cbd5e1; font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--red); border-color: #ff6058; color: #fff; }
+    h1 { margin: 0 0 4px; font-size: 21px; letter-spacing: 0.4px; }
+    .subtitle { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+    .setup-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; margin-bottom: 12px; }
+    .setup-group {
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 7px; padding: 10px 12px;
+    }
+    .setup-label {
+      font-size: 11px; color: var(--muted); font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 6px;
+    }
+    .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .opt-btn {
+      flex: 1; min-width: 60px; padding: 6px 8px; border-radius: 5px;
+      background: #182030; border: 1px solid rgba(255,255,255,0.12);
+      color: var(--text); font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .opt-btn.selected { background: var(--red); border-color: #ff6058; color: #fff; }
+    .stat-row { display: grid; grid-template-columns: 116px 1fr 28px; align-items: center; gap: 6px; font-size: 11px; margin-bottom: 4px; }
+    .stat-track { height: 7px; background: #1e293b; border-radius: 3px; overflow: hidden; }
+    .stat-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #00d26a); }
+    .slider-row { display: grid; grid-template-columns: 120px 1fr 38px; align-items: center; gap: 8px; font-size: 11.5px; margin-bottom: 6px; }
+    .slider-row input[type=range] { width: 100%; accent-color: var(--red); cursor: pointer; }
+    .preview-canvas-wrap { background: #070b12; border: 1px solid rgba(255,255,255,0.12); border-radius: 7px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .action-row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    .primary-btn {
+      flex: 1; padding: 11px 16px; border-radius: 6px; border: none;
+      background: var(--red); color: #fff; font-size: 13.5px; font-weight: 800; cursor: pointer;
+    }
+    .primary-btn:hover { background: #ff1e18; }
+    .secondary-btn {
+      padding: 11px 15px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2);
+      background: #1a2232; color: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .controls-note {
+      margin-top: 10px; font-size: 11px; color: var(--muted); line-height: 1.5;
+      background: rgba(0,0,0,0.28); padding: 8px 11px; border-radius: 6px;
+    }
+    .podium-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0; }
+    .podium-card { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px; text-align: center; }
+    table.results-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 8px; }
+    table.results-tbl th { text-align: left; color: var(--muted); border-bottom: 1px solid rgba(255,255,255,0.15); padding: 4px 6px; font-size: 10.5px; }
+    table.results-tbl td { padding: 3.5px 6px; border-bottom: 1px solid rgba(255,255,255,0.05); font-variant-numeric: tabular-nums; }
+    #touchControls { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 25; }
+    .touch-zone-left { position: fixed; bottom: 118px; left: 14px; display: flex; gap: 10px; pointer-events: auto; }
+    .touch-zone-right { position: fixed; bottom: 118px; right: 14px; display: flex; gap: 10px; pointer-events: auto; align-items: flex-end; }
+    .t-btn {
+      width: 66px; height: 66px; border-radius: 14px;
+      background: rgba(18, 24, 36, 0.72); border: 2px solid rgba(255,255,255,0.28);
+      color: #fff; font-weight: 900; font-size: 15px; display: flex;
+      align-items: center; justify-content: center; touch-action: none;
+    }
+    .t-btn.pressed { background: rgba(225, 6, 0, 0.65); border-color: #fff; }
+    .t-btn-sm { width: 52px; height: 48px; font-size: 11px; border-radius: 10px; }
+    @media (max-width: 960px) {
+      #topGrid { grid-template-columns: 182px 1fr auto; gap: 8px; }
+      #timingTower { width: 182px; font-size: 10px; }
+      .setup-grid { grid-template-columns: 1fr; }
+      #tvTelemetry { width: calc(100vw - 16px); padding: 6px 10px; }
+      .wheel-grid { grid-template-columns: 82px 1fr 104px; gap: 6px; }
+      #speedVal { font-size: 24px; }
+    }
+    @media (max-width: 720px) {
+      #topGrid { grid-template-columns: 165px 1fr; }
+      #topRight { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
+      #minimapCanvas { display: none; }
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <canvas id="glCanvas"></canvas>
+  <canvas id="fxCanvas"></canvas>
+  <div id="sunGlare"></div>
+
+  <div id="hud">
+    <div id="topGrid">
+      <div id="timingTower">
+        <div class="tower-hdr">
+          <span id="towerTitle">GRAND PRIX</span>
+          <span id="towerLap">LAP 1/5</span>
+        </div>
+        <div id="towerRows"></div>
+      </div>
+
+      <div id="topCenter">
+        <div id="sessionBar">
+          <span id="sessionBadge" class="badge badge-green">RACE</span>
+          <span id="weatherBadge" class="badge badge-blue">DRY</span>
+          <span id="posDisplay">P20 / 20</span>
+          <span id="lapTimeDisplay">0:00.000</span>
+          <span id="deltaDisplay" style="color:#94a3b8;">DELTA --</span>
+          <span id="limitsDisplay" style="color:#cbd5e1;">LIMITS 0/3</span>
+        </div>
+        <div id="sectorBar">
+          <div id="sec1" class="sec-box">S1 --.--</div>
+          <div id="sec2" class="sec-box">S2 --.--</div>
+          <div id="sec3" class="sec-box">S3 --.--</div>
+          <div id="bestLapBox" class="sec-box" style="min-width:92px;">BEST --:--.---</div>
+        </div>
+        <div id="radioBanner"></div>
+        <div id="stewardsPanel"></div>
+        <div id="resetPrompt">STUCK OR OFF-TRACK — PRESS R TO RETURN TO TRACK (+2s)</div>
+      </div>
+
+      <div id="topRight">
+        <div id="camBtnRow" class="auto-hidden">
+          <button class="hud-btn active" id="btnCam1">1 Cockpit</button>
+          <button class="hud-btn" id="btnCam2">2 T-Cam</button>
+          <button class="hud-btn" id="btnCam3">3 Chase</button>
+          <button class="hud-btn" id="btnCam4">4 TV</button>
+          <button class="hud-btn" id="btnCam5">5 Wing</button>
+        </div>
+        <div class="util-btns">
+          <button class="hud-btn" id="btnPit">Box (B)</button>
+          <button class="hud-btn" id="btnLim">Lim (Space)</button>
+          <button class="hud-btn" id="btnReplay">Replay (Y)</button>
+          <button class="hud-btn" id="btnTouch">Touch</button>
+          <button class="hud-btn" id="btnMute">Sound: ON</button>
+          <button class="hud-btn" id="btnPause">Menu (P)</button>
+        </div>
+        <div class="pit-tire-row" id="pitTireRow">
+          <button class="hud-btn active" data-pitcomp="SOFT">Next: S</button>
+          <button class="hud-btn" data-pitcomp="MEDIUM">M</button>
+          <button class="hud-btn" data-pitcomp="HARD">H</button>
+          <button class="hud-btn" data-pitcomp="INTER">I</button>
+          <button class="hud-btn" data-pitcomp="WET">W</button>
+        </div>
+        <canvas id="minimapCanvas" width="184" height="128"></canvas>
+      </div>
+    </div>
+
+    <div id="replayBanner">REPLAY MODE (TV CAMERA) — PRESS Y TO RETURN</div>
+
+    <div id="startLights">
+      <div class="light-col"><div class="bulb"></div><div class="bulb" id="b0"></div></div>
+      <div class="light-col"><div class="bulb"></div><div class="bulb" id="b1"></div></div>
+      <div class="light-col"><div class="bulb"></div><div class="bulb" id="b2"></div></div>
+      <div class="light-col"><div class="bulb"></div><div class="bulb" id="b3"></div></div>
+      <div class="light-col"><div class="bulb"></div><div class="bulb" id="b4"></div></div>
+    </div>
+
+    <div id="debugOverlay"></div>
+
+    <div id="pitOverlay">
+      <div style="font-size:12px;font-weight:800;color:#f5c518;">PIT STOP IN PROGRESS</div>
+      <div id="pitBarTrack"><div id="pitBarFill"></div></div>
+    </div>
+
+    <div id="tvTelemetry" style="display:none;">
+      <div id="rpmBar"></div>
+      <div class="wheel-grid">
+        <div class="telemetry-col">
+          <div class="pedal-row"><span class="pedal-lbl">THR</span><div class="pedal-track"><div class="pedal-fill-t" id="thrFill"></div></div></div>
+          <div class="pedal-row"><span class="pedal-lbl">BRK</span><div class="pedal-track"><div class="pedal-fill-b" id="brkFill"></div></div></div>
+          <div class="info-line" style="margin-top:2px;"><span style="color:var(--muted);">STEER</span><span id="steerVal">0.0°</span></div>
+        </div>
+        <div class="center-readout">
+          <div id="gearBox"><span id="gearVal">N</span><span id="gearMode">AUTO</span></div>
+          <div class="speed-block">
+            <div id="speedVal">0</div>
+            <div class="speed-unit">KM/H</div>
+            <div id="drsTag">DRS OFF</div>
+          </div>
+        </div>
+        <div class="right-info">
+          <div class="info-line">
+            <span><span class="tire-dot" id="tireDot"></span><b id="tireName">SOFT</b></span>
+            <span id="tireWearVal">100%</span>
+          </div>
+          <div class="info-line"><span style="color:var(--muted);">TEMP / ENG</span><span id="tireTempVal">85°C / 90°C</span></div>
+          <div class="info-line"><span style="color:var(--muted);">FUEL / DMG</span><span id="fuelVal">10.0 kg · 0%</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="cockpitHint">1–5 Cams · Z/X/V Look · Shift DRS · B Box · Next Tire S/M/H/I/W · Y Replay · R Recover · F3 Debug · P Menu</div>
+  </div>
+
+  <div id="errorBanner"></div>
+
+  <div id="loadingOverlay">
+    <div class="loading-card">
+      <div style="font-size:18px;font-weight:900;letter-spacing:0.6px;">LOADING CIRCUIT</div>
+      <div id="loadingSub" style="font-size:12px;color:#94a3b8;margin-top:4px;"></div>
+      <div id="loadingStage" style="font-size:12px;color:#f5c518;margin-top:12px;font-weight:700;">Initializing...</div>
+      <div class="loading-track"><div class="loading-fill" id="loadingBarFill"></div></div>
+    </div>
+  </div>
+
+  <div id="touchControls">
+    <div class="touch-zone-left">
+      <div class="t-btn" id="tLeft">◀</div>
+      <div class="t-btn" id="tRight">▶</div>
+    </div>
+    <div class="touch-zone-right">
+      <div class="t-btn t-btn-sm" id="tDrs">DRS</div>
+      <div class="t-btn" id="tBrake" style="border-color:#e10600;">BRK</div>
+      <div class="t-btn" id="tGas" style="border-color:#00d26a;">GAS</div>
+    </div>
+  </div>
+
+  <button class="hud-btn" id="podiumReturnBtn" style="display:none;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:45;padding:9px 18px;font-size:13px;background:rgba(225,6,0,0.92);border-color:#ff8078;">Show Race Results</button>
+
+  <div id="modalBackdrop">
+    <div class="modal-card" id="modalCard"></div>
+  </div>
+
+  <script type="module" src="/ui.js"></script>
+</body>
+</html>
